@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voice Synthesizer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0b0b1e;
+      color: #e0e0f0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 24px 16px 40px;
+      gap: 18px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(120deg, #00e5ff 0%, #7c4dff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 600px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* ── Chart ─────────────────────────────────────────────── */
+    .chart-wrap { position: relative; }
+
+    #chart {
+      width: 100%;
+      display: block;
+      border-radius: 14px;
+      cursor: crosshair;
+      touch-action: none;
+      box-shadow: 0 0 40px rgba(124,77,255,0.15);
+    }
+
+    .axis-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #444;
+      margin-top: 4px;
+      padding: 0 2px;
+    }
+
+    .current-info {
+      text-align: center;
+      font-size: 12px;
+      color: #666;
+      height: 18px;
+      line-height: 18px;
+    }
+    .current-info b { color: #00e5ff; font-weight: 600; }
+    .current-info .vsym { font-family: Georgia, serif; font-size: 14px; }
+
+    /* ── Presets ────────────────────────────────────────────── */
+    .section-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #444;
+      margin-bottom: 8px;
+    }
+
+    .preset-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .vbtn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 7px 11px;
+      min-width: 50px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.04);
+      color: #aaa;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s;
+      user-select: none;
+    }
+    .vbtn:hover {
+      background: rgba(255,255,255,0.09);
+      border-color: rgba(255,255,255,0.25);
+      color: #ddd;
+    }
+    .vbtn.active {
+      border-color: var(--vc);
+      background: color-mix(in srgb, var(--vc) 15%, transparent);
+      color: var(--vc);
+      box-shadow: 0 0 10px color-mix(in srgb, var(--vc) 35%, transparent);
+    }
+    .vbtn .sym  { font-size: 19px; font-family: Georgia, serif; line-height: 1.15; }
+    .vbtn .lbl  { font-size: 9px; opacity: 0.55; }
+
+    /* ── Sliders ────────────────────────────────────────────── */
+    .controls { display: flex; flex-direction: column; gap: 13px; }
+
+    .ctrl {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ctrl-name {
+      width: 80px;
+      font-size: 12px;
+      color: #555;
+      flex-shrink: 0;
+    }
+    input[type=range] {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 3px;
+      background: linear-gradient(to right,
+        #7c4dff calc(var(--pct, 0) * 1%),
+        rgba(255,255,255,0.1) calc(var(--pct, 0) * 1%));
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 15px; height: 15px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(124,77,255,0.45);
+      cursor: pointer;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 15px; height: 15px;
+      border-radius: 50%;
+      border: none;
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(124,77,255,0.45);
+      cursor: pointer;
+    }
+    .ctrl-val {
+      width: 68px;
+      text-align: right;
+      font-size: 12px;
+      color: #7c4dff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Play button ────────────────────────────────────────── */
+    #playBtn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(120deg, #7c4dff, #00e5ff);
+      color: #050514;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    #playBtn:hover { opacity: 0.88; }
+    #playBtn:active { transform: scale(0.99); }
+    #playBtn.playing {
+      background: linear-gradient(120deg, #ff4081, #ff6d00);
+    }
+  </style>
+</head>
+<body>
+  <h1>Voice Synthesizer</h1>
+
+  <div class="container">
+    <!-- Chart -->
+    <div class="chart-wrap">
+      <canvas id="chart" width="560" height="400"></canvas>
+      <div class="axis-labels">
+        <span>← F2 High &nbsp;(Front)</span>
+        <span>(Back)&nbsp; F2 Low →</span>
+      </div>
+      <div class="current-info" id="info">Drag the cursor or select a preset vowel</div>
+    </div>
+
+    <!-- Presets -->
+    <div>
+      <div class="section-title">Preset Vowels</div>
+      <div class="preset-grid" id="presets"></div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <div class="ctrl">
+        <span class="ctrl-name">Pitch</span>
+        <input type="range" id="pitchR" min="80" max="400" value="130" step="1">
+        <span class="ctrl-val" id="pitchV">130 Hz</span>
+      </div>
+      <div class="ctrl">
+        <span class="ctrl-name">Volume</span>
+        <input type="range" id="volR" min="0" max="100" value="60" step="1">
+        <span class="ctrl-val" id="volV">60 %</span>
+      </div>
+      <div class="ctrl">
+        <span class="ctrl-name">Breathiness</span>
+        <input type="range" id="breathR" min="0" max="100" value="15" step="1">
+        <span class="ctrl-val" id="breathV">15 %</span>
+      </div>
+    </div>
+
+    <button id="playBtn">▶  Play</button>
+  </div>
+
+<script>
+// ── Vowel data (F1, F2, F3 in Hz — Peterson & Barney male averages) ────────────
+const VOWELS = [
+  { id:'i',  sym:'i',  label:'beat',   f1:270,  f2:2290, f3:3010, col:'#00E5FF' },
+  { id:'ɪ',  sym:'ɪ',  label:'bit',    f1:390,  f2:1990, f3:2550, col:'#40C4FF' },
+  { id:'e',  sym:'e',  label:'bait',   f1:530,  f2:1840, f3:2480, col:'#69FF47' },
+  { id:'ɛ',  sym:'ɛ',  label:'bet',    f1:610,  f2:1900, f3:2350, col:'#CCFF90' },
+  { id:'æ',  sym:'æ',  label:'bat',    f1:860,  f2:1550, f3:2030, col:'#FFD740' },
+  { id:'ɑ',  sym:'ɑ',  label:'father', f1:730,  f2:1090, f3:2440, col:'#FF9100' },
+  { id:'ɔ',  sym:'ɔ',  label:'bought', f1:570,  f2:840,  f3:2410, col:'#FF4081' },
+  { id:'o',  sym:'o',  label:'boat',   f1:450,  f2:1030, f3:2380, col:'#EA80FC' },
+  { id:'ʊ',  sym:'ʊ',  label:'book',   f1:440,  f2:1020, f3:2240, col:'#B388FF' },
+  { id:'u',  sym:'u',  label:'boot',   f1:300,  f2:870,  f3:2240, col:'#82B1FF' },
+  { id:'ʌ',  sym:'ʌ',  label:'but',    f1:640,  f2:1190, f3:2390, col:'#FF9E80' },
+  { id:'ə',  sym:'ə',  label:'schwa',  f1:500,  f2:1500, f3:2500, col:'#CFD8DC' },
+];
+
+// ── Chart geometry ─────────────────────────────────────────────────────────────
+const F2_MAX = 2500, F2_MIN = 700;
+const F1_MAX = 1000, F1_MIN = 200;
+const PAD = { t: 32, r: 18, b: 36, l: 48 };
+
+const canvas = document.getElementById('chart');
+const ctx    = canvas.getContext('2d');
+const CW = canvas.width, CH = canvas.height;
+const PW = CW - PAD.l - PAD.r;
+const PH = CH - PAD.t - PAD.b;
+
+function f1f2ToXY(f1, f2) {
+  return {
+    x: PAD.l + (F2_MAX - f2) / (F2_MAX - F2_MIN) * PW,
+    y: PAD.t + (f1  - F1_MIN) / (F1_MAX - F1_MIN) * PH
+  };
+}
+
+function xyToF1F2(x, y) {
+  const px = Math.max(0, Math.min(1, (x - PAD.l) / PW));
+  const py = Math.max(0, Math.min(1, (y - PAD.t) / PH));
+  return {
+    f2: F2_MAX - px * (F2_MAX - F2_MIN),
+    f1: F1_MIN + py * (F1_MAX - F1_MIN)
+  };
+}
+
+function getCanvasPos(e) {
+  const r  = canvas.getBoundingClientRect();
+  const sx = CW / r.width, sy = CH / r.height;
+  const src = e.touches ? e.touches[0] : e;
+  return { x: (src.clientX - r.left) * sx, y: (src.clientY - r.top) * sy };
+}
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let curF1 = 500, curF2 = 1500, curF3 = 2500;
+let activeId  = null;
+let isDragging = false;
+let isPlaying  = false;
+let rafId      = null;
+
+let pitch      = 130;
+let volume     = 0.60;
+let breathiness = 0.15;
+
+// ── Audio nodes ───────────────────────────────────────────────────────────────
+let actx = null, osc = null, noiseNode = null;
+let f1F = null, f2F = null, f3F = null;
+let voicedG = null, noiseG = null, masterG = null;
+
+// ── Draw ───────────────────────────────────────────────────────────────────────
+function draw(ts = 0) {
+  ctx.clearRect(0, 0, CW, CH);
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, CW, CH);
+  bg.addColorStop(0, '#0d0d2e');
+  bg.addColorStop(1, '#16082e');
+  ctx.fillStyle = bg;
+  ctx.roundRect(0, 0, CW, CH, 14);
+  ctx.fill();
+
+  // Vowel glow blobs
+  VOWELS.forEach(v => {
+    const { x, y } = f1f2ToXY(v.f1, v.f2);
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, 65);
+    rg.addColorStop(0, v.col + '22');
+    rg.addColorStop(1, v.col + '00');
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(x, y, 65, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // Grid
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+
+  [800,1000,1200,1400,1600,1800,2000,2200,2400].forEach(f2 => {
+    const { x } = f1f2ToXY(F1_MIN, f2);
+    ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, PAD.t + PH); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.font = '9px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(f2, x, PAD.t - 11);
+  });
+
+  [300,400,500,600,700,800,900].forEach(f1 => {
+    const { y } = f1f2ToXY(f1, F2_MAX);
+    ctx.beginPath(); ctx.moveTo(PAD.l, y); ctx.lineTo(PAD.l + PW, y); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.font = '9px system-ui'; ctx.textAlign = 'right';
+    ctx.fillText(f1, PAD.l - 5, y + 3.5);
+  });
+
+  // Axis titles
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+  ctx.fillText('F2 (Hz)', PAD.l + PW / 2, CH - 8);
+  ctx.save();
+  ctx.translate(12, PAD.t + PH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('F1 (Hz)', 0, 0);
+  ctx.restore();
+  ctx.restore();
+
+  // Vowel labels
+  VOWELS.forEach(v => {
+    const { x, y } = f1f2ToXY(v.f1, v.f2);
+    const active = v.id === activeId;
+    if (active) {
+      const ag = ctx.createRadialGradient(x, y, 0, x, y, 38);
+      ag.addColorStop(0, v.col + '44'); ag.addColorStop(1, v.col + '00');
+      ctx.fillStyle = ag;
+      ctx.beginPath(); ctx.arc(x, y, 38, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.font = (active ? 'bold ' : '') + '20px Georgia, serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = active ? '#fff' : v.col;
+    ctx.globalAlpha = active ? 1 : 0.8;
+    ctx.fillText(v.sym, x, y);
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.globalAlpha = 0.7;
+    ctx.fillText(v.label, x, y + 14);
+    ctx.globalAlpha = 1;
+  });
+  ctx.textBaseline = 'alphabetic';
+
+  // Cursor crosshair
+  const { x: cx, y: cy } = f1f2ToXY(curF1, curF2);
+  ctx.save();
+  ctx.setLineDash([3, 5]); ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath(); ctx.moveTo(PAD.l, cy); ctx.lineTo(PAD.l + PW, cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, PAD.t); ctx.lineTo(cx, PAD.t + PH); ctx.stroke();
+  ctx.restore();
+
+  // Pulse ring when playing
+  if (isPlaying) {
+    const pr = 20 + Math.sin(ts / 280) * 4;
+    const pg = ctx.createRadialGradient(cx, cy, 0, cx, cy, pr);
+    pg.addColorStop(0.5, 'rgba(0,229,255,0.0)');
+    pg.addColorStop(0.75, 'rgba(0,229,255,0.12)');
+    pg.addColorStop(1, 'rgba(0,229,255,0)');
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(cx, cy, pr, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Cursor dot
+  ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+  ctx.fillStyle = isPlaying ? '#ffffff' : 'rgba(255,255,255,0.65)';
+  ctx.fill();
+  ctx.strokeStyle = isPlaying ? '#00e5ff' : 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = 2; ctx.stroke();
+
+  if (isPlaying) rafId = requestAnimationFrame(draw);
+}
+
+function redraw() { if (!isPlaying) draw(); }
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+function estimateF3(f1, f2) {
+  let ws = 0, f3s = 0;
+  VOWELS.forEach(v => {
+    const dx = (f2 - v.f2) / (F2_MAX - F2_MIN);
+    const dy = (f1 - v.f1) / (F1_MAX - F1_MIN);
+    const w  = 1 / (Math.sqrt(dx * dx + dy * dy) + 0.001);
+    ws += w; f3s += v.f3 * w;
+  });
+  return f3s / ws;
+}
+
+function closestVowel(f1, f2) {
+  let best = null, bd = Infinity;
+  VOWELS.forEach(v => {
+    const dx = (f2 - v.f2) / (F2_MAX - F2_MIN);
+    const dy = (f1 - v.f1) / (F1_MAX - F1_MIN);
+    const d  = Math.sqrt(dx * dx + dy * dy);
+    if (d < bd) { bd = d; best = { v, d }; }
+  });
+  return best;
+}
+
+function updateInfo() {
+  const r = closestVowel(curF1, curF2);
+  const infoEl = document.getElementById('info');
+  let txt = `F1: <b>${Math.round(curF1)} Hz</b>  F2: <b>${Math.round(curF2)} Hz</b>`;
+  if (r && r.d < 0.12) {
+    txt += `  ≈  <span class="vsym" style="color:${r.v.col}">${r.v.sym}</span>
+            <span style="color:#888">(${r.v.label})</span>`;
+  }
+  infoEl.innerHTML = txt;
+}
+
+// ── Audio ──────────────────────────────────────────────────────────────────────
+function initAudio() {
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // White noise buffer (2 s, looped)
+  const bufLen = actx.sampleRate * 2;
+  const nBuf   = actx.createBuffer(1, bufLen, actx.sampleRate);
+  const nd     = nBuf.getChannelData(0);
+  for (let i = 0; i < bufLen; i++) nd[i] = (Math.random() - 0.5) * 2;
+  noiseNode = actx.createBufferSource();
+  noiseNode.buffer = nBuf; noiseNode.loop = true;
+
+  // Sawtooth oscillator
+  osc = actx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.value = pitch;
+
+  // Source mix gains
+  voicedG = actx.createGain(); voicedG.gain.value = 1 - breathiness * 0.5;
+  noiseG  = actx.createGain(); noiseG.gain.value  = breathiness * 0.4;
+
+  // Formant filters
+  f1F = actx.createBiquadFilter(); f1F.type = 'bandpass';
+  f2F = actx.createBiquadFilter(); f2F.type = 'bandpass';
+  f3F = actx.createBiquadFilter(); f3F.type = 'bandpass';
+  setFilters(false);
+
+  // Spectral tilt: roll off highs for a more voice-like source
+  const tilt = actx.createBiquadFilter();
+  tilt.type = 'highshelf'; tilt.frequency.value = 1800; tilt.gain.value = -7;
+
+  // Per-formant output gains (F1 loudest, F3 quietest)
+  const g1 = actx.createGain(); g1.gain.value = 1.0;
+  const g2 = actx.createGain(); g2.gain.value = 0.6;
+  const g3 = actx.createGain(); g3.gain.value = 0.3;
+
+  // Compressor to prevent clipping
+  const comp = actx.createDynamicsCompressor();
+  comp.threshold.value = -18; comp.knee.value = 5;
+  comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.06;
+
+  masterG = actx.createGain(); masterG.gain.value = volume;
+
+  // Graph: osc/noise → tilt → formant filters → gains → comp → master → out
+  osc.connect(voicedG);
+  noiseNode.connect(noiseG);
+
+  [voicedG, noiseG].forEach(src => {
+    src.connect(tilt);
+  });
+
+  tilt.connect(f1F); tilt.connect(f2F); tilt.connect(f3F);
+  f1F.connect(g1);  f2F.connect(g2);  f3F.connect(g3);
+  g1.connect(comp); g2.connect(comp); g3.connect(comp);
+  comp.connect(masterG);
+  masterG.connect(actx.destination);
+
+  osc.start(); noiseNode.start();
+}
+
+function setFilters(smooth = true) {
+  if (!f1F) return;
+  const now = actx.currentTime;
+  const tc  = smooth ? 0.04 : 0;
+  f1F.frequency.setTargetAtTime(curF1, now, tc);
+  f1F.Q.setTargetAtTime(curF1 / 80, now, tc);
+  f2F.frequency.setTargetAtTime(curF2, now, tc);
+  f2F.Q.setTargetAtTime(curF2 / 90, now, tc);
+  f3F.frequency.setTargetAtTime(curF3, now, tc);
+  f3F.Q.setTargetAtTime(curF3 / 120, now, tc);
+}
+
+function stopAudio() {
+  if (!actx) return;
+  masterG.gain.setTargetAtTime(0, actx.currentTime, 0.05);
+  setTimeout(() => {
+    try { osc.stop(); noiseNode.stop(); actx.close(); } catch (_) {}
+    actx = f1F = f2F = f3F = osc = noiseNode = voicedG = noiseG = masterG = null;
+  }, 300);
+}
+
+// ── Preset buttons ─────────────────────────────────────────────────────────────
+function buildPresets() {
+  const grid = document.getElementById('presets');
+  VOWELS.forEach(v => {
+    const btn = document.createElement('button');
+    btn.className = 'vbtn';
+    btn.id = 'vbtn-' + v.id;
+    btn.style.setProperty('--vc', v.col);
+    btn.innerHTML = `<span class="sym">${v.sym}</span><span class="lbl">${v.label}</span>`;
+    btn.addEventListener('click', () => jumpToVowel(v));
+    grid.appendChild(btn);
+  });
+}
+
+function setActiveButton(id) {
+  document.querySelectorAll('.vbtn').forEach(b => b.classList.remove('active'));
+  if (id) {
+    const b = document.getElementById('vbtn-' + id);
+    if (b) b.classList.add('active');
+  }
+  activeId = id;
+}
+
+// ── Animation ──────────────────────────────────────────────────────────────────
+let animFrom = null, animTarget = null, animStart = 0;
+
+function jumpToVowel(v) {
+  setActiveButton(v.id);
+  animFrom   = { f1: curF1, f2: curF2 };
+  animTarget = { f1: v.f1,  f2: v.f2 };
+  animStart  = performance.now();
+  requestAnimationFrame(stepAnim);
+}
+
+function stepAnim(now) {
+  if (!animTarget) return;
+  const t    = Math.min(1, (now - animStart) / 220);
+  const ease = 1 - Math.pow(1 - t, 3);
+  curF1 = animFrom.f1 + (animTarget.f1 - animFrom.f1) * ease;
+  curF2 = animFrom.f2 + (animTarget.f2 - animFrom.f2) * ease;
+  curF3 = estimateF3(curF1, curF2);
+  setFilters();
+  updateInfo();
+  if (!isPlaying) draw();
+  if (t < 1) requestAnimationFrame(stepAnim);
+  else animTarget = null;
+}
+
+// ── Drag interaction ───────────────────────────────────────────────────────────
+function handleDrag(x, y) {
+  const { f1, f2 } = xyToF1F2(x, y);
+  curF1 = f1; curF2 = f2;
+  curF3 = estimateF3(f1, f2);
+  animTarget = null;
+  setFilters();
+  updateInfo();
+
+  const r = closestVowel(f1, f2);
+  if (r && r.d < 0.08) setActiveButton(r.v.id);
+  else setActiveButton(null);
+
+  if (!isPlaying) draw();
+}
+
+canvas.addEventListener('mousedown', e => {
+  isDragging = true;
+  const { x, y } = getCanvasPos(e);
+  handleDrag(x, y);
+});
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const { x, y } = getCanvasPos(e);
+  handleDrag(x, y);
+});
+window.addEventListener('mouseup', () => { isDragging = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault(); isDragging = true;
+  const { x, y } = getCanvasPos(e); handleDrag(x, y);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!isDragging) return;
+  const { x, y } = getCanvasPos(e); handleDrag(x, y);
+}, { passive: false });
+canvas.addEventListener('touchend', () => { isDragging = false; });
+
+// ── Slider helpers ─────────────────────────────────────────────────────────────
+function setPct(el) {
+  const pct = (el.value - el.min) / (el.max - el.min) * 100;
+  el.style.setProperty('--pct', pct);
+}
+
+document.getElementById('pitchR').addEventListener('input', function () {
+  pitch = +this.value;
+  document.getElementById('pitchV').textContent = pitch + ' Hz';
+  setPct(this);
+  if (osc) osc.frequency.setTargetAtTime(pitch, actx.currentTime, 0.02);
+});
+
+document.getElementById('volR').addEventListener('input', function () {
+  volume = this.value / 100;
+  document.getElementById('volV').textContent = this.value + ' %';
+  setPct(this);
+  if (masterG) masterG.gain.setTargetAtTime(volume, actx.currentTime, 0.02);
+});
+
+document.getElementById('breathR').addEventListener('input', function () {
+  breathiness = this.value / 100;
+  document.getElementById('breathV').textContent = this.value + ' %';
+  setPct(this);
+  if (voicedG) {
+    const now = actx.currentTime;
+    voicedG.gain.setTargetAtTime(1 - breathiness * 0.5, now, 0.05);
+    noiseG.gain.setTargetAtTime(breathiness * 0.4, now, 0.05);
+  }
+});
+
+// ── Play / Stop ────────────────────────────────────────────────────────────────
+document.getElementById('playBtn').addEventListener('click', () => {
+  const btn = document.getElementById('playBtn');
+  if (isPlaying) {
+    isPlaying = false;
+    btn.textContent = '▶  Play';
+    btn.classList.remove('playing');
+    cancelAnimationFrame(rafId); rafId = null;
+    stopAudio();
+    draw();
+  } else {
+    initAudio();
+    setFilters(false);
+    isPlaying = true;
+    btn.textContent = '⏹  Stop';
+    btn.classList.add('playing');
+    rafId = requestAnimationFrame(draw);
+  }
+});
+
+// ── Init ───────────────────────────────────────────────────────────────────────
+['pitchR','volR','breathR'].forEach(id => setPct(document.getElementById(id)));
+buildPresets();
+curF3 = estimateF3(curF1, curF2);
+draw();
+updateInfo();
+</script>
+</body>
+</html>
