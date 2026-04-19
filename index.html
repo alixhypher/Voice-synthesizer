@@ -216,6 +216,11 @@
         <span class="ctrl-val" id="volV">60 %</span>
       </div>
       <div class="ctrl">
+        <span class="ctrl-name">Vibrato</span>
+        <input type="range" id="vibratoR" min="0" max="100" value="50" step="1">
+        <span class="ctrl-val" id="vibratoV">50 %</span>
+      </div>
+      <div class="ctrl">
         <span class="ctrl-name">Breathiness</span>
         <input type="range" id="breathR" min="0" max="100" value="15" step="1">
         <span class="ctrl-val" id="breathV">15 %</span>
@@ -228,18 +233,18 @@
 <script>
 // ── Vowel data (F1, F2, F3 in Hz — Peterson & Barney male averages) ────────────
 const VOWELS = [
-  { id:'i',  sym:'i',  label:'beat',   f1:270,  f2:2290, f3:3010, col:'#00E5FF' },
-  { id:'ɪ',  sym:'ɪ',  label:'bit',    f1:390,  f2:1990, f3:2550, col:'#40C4FF' },
-  { id:'e',  sym:'e',  label:'bait',   f1:530,  f2:1840, f3:2480, col:'#69FF47' },
-  { id:'ɛ',  sym:'ɛ',  label:'bet',    f1:610,  f2:1900, f3:2350, col:'#CCFF90' },
-  { id:'æ',  sym:'æ',  label:'bat',    f1:860,  f2:1550, f3:2030, col:'#FFD740' },
-  { id:'ɑ',  sym:'ɑ',  label:'father', f1:730,  f2:1090, f3:2440, col:'#FF9100' },
-  { id:'ɔ',  sym:'ɔ',  label:'bought', f1:570,  f2:840,  f3:2410, col:'#FF4081' },
-  { id:'o',  sym:'o',  label:'boat',   f1:450,  f2:1030, f3:2380, col:'#EA80FC' },
-  { id:'ʊ',  sym:'ʊ',  label:'book',   f1:440,  f2:1020, f3:2240, col:'#B388FF' },
-  { id:'u',  sym:'u',  label:'boot',   f1:300,  f2:870,  f3:2240, col:'#82B1FF' },
-  { id:'ʌ',  sym:'ʌ',  label:'but',    f1:640,  f2:1190, f3:2390, col:'#FF9E80' },
-  { id:'ə',  sym:'ə',  label:'schwa',  f1:500,  f2:1500, f3:2500, col:'#CFD8DC' },
+  { id:'i',  sym:'i',  label:'beat',   f1:270,  f2:2290, f3:3010, f4:3600, col:'#00E5FF' },
+  { id:'ɪ',  sym:'ɪ',  label:'bit',    f1:390,  f2:1990, f3:2550, f4:3500, col:'#40C4FF' },
+  { id:'e',  sym:'e',  label:'bait',   f1:530,  f2:1840, f3:2480, f4:3500, col:'#69FF47' },
+  { id:'ɛ',  sym:'ɛ',  label:'bet',    f1:610,  f2:1900, f3:2350, f4:3500, col:'#CCFF90' },
+  { id:'æ',  sym:'æ',  label:'bat',    f1:860,  f2:1550, f3:2030, f4:3500, col:'#FFD740' },
+  { id:'ɑ',  sym:'ɑ',  label:'father', f1:730,  f2:1090, f3:2440, f4:3600, col:'#FF9100' },
+  { id:'ɔ',  sym:'ɔ',  label:'bought', f1:570,  f2:840,  f3:2410, f4:3500, col:'#FF4081' },
+  { id:'o',  sym:'o',  label:'boat',   f1:450,  f2:1030, f3:2380, f4:3400, col:'#EA80FC' },
+  { id:'ʊ',  sym:'ʊ',  label:'book',   f1:440,  f2:1020, f3:2240, f4:3400, col:'#B388FF' },
+  { id:'u',  sym:'u',  label:'boot',   f1:300,  f2:870,  f3:2240, f4:3400, col:'#82B1FF' },
+  { id:'ʌ',  sym:'ʌ',  label:'but',    f1:640,  f2:1190, f3:2390, f4:3500, col:'#FF9E80' },
+  { id:'ə',  sym:'ə',  label:'schwa',  f1:500,  f2:1500, f3:2500, f4:3500, col:'#CFD8DC' },
 ];
 
 // ── Chart geometry ─────────────────────────────────────────────────────────────
@@ -285,12 +290,14 @@ let rafId      = null;
 
 let pitch      = 130;
 let volume     = 0.60;
+let vibrato    = 0.50;
 let breathiness = 0.15;
 
 // ── Audio nodes ───────────────────────────────────────────────────────────────
 let actx = null, osc = null, noiseNode = null;
-let f1F = null, f2F = null, f3F = null;
+let f1F = null, f2F = null, f3F = null, f4F = null;
 let voicedG = null, noiseG = null, masterG = null;
+let lfoNode = null, lfoGain = null;
 
 // ── Draw ───────────────────────────────────────────────────────────────────────
 function draw(ts = 0) {
@@ -401,16 +408,18 @@ function draw(ts = 0) {
 function redraw() { if (!isPlaying) draw(); }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
-function estimateF3(f1, f2) {
-  let ws = 0, f3s = 0;
+function idwEstimate(f1, f2, field) {
+  let ws = 0, vs = 0;
   VOWELS.forEach(v => {
     const dx = (f2 - v.f2) / (F2_MAX - F2_MIN);
     const dy = (f1 - v.f1) / (F1_MAX - F1_MIN);
     const w  = 1 / (Math.sqrt(dx * dx + dy * dy) + 0.001);
-    ws += w; f3s += v.f3 * w;
+    ws += w; vs += v[field] * w;
   });
-  return f3s / ws;
+  return vs / ws;
 }
+function estimateF3(f1, f2) { return idwEstimate(f1, f2, 'f3'); }
+function estimateF4(f1, f2) { return idwEstimate(f1, f2, 'f4'); }
 
 function closestVowel(f1, f2) {
   let best = null, bd = Infinity;
@@ -438,81 +447,100 @@ function updateInfo() {
 function initAudio() {
   actx = new (window.AudioContext || window.webkitAudioContext)();
 
-  // White noise buffer (2 s, looped)
+  // ── Sawtooth source (glottal approximation)
+  osc = actx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.value = pitch;
+
+  // ── Vibrato: sine LFO → pitch modulation (natural ~5 Hz trembling)
+  lfoNode = actx.createOscillator();
+  lfoNode.type = 'sine';
+  lfoNode.frequency.value = 5.2;
+  lfoGain = actx.createGain();
+  lfoGain.gain.value = pitch * vibrato * 0.028; // depth scales with pitch
+  lfoNode.connect(lfoGain);
+  lfoGain.connect(osc.frequency);
+
+  // ── Shimmer: very slight amplitude tremolo at a different rate (always subtle)
+  const shimLFO  = actx.createOscillator();
+  shimLFO.type = 'sine'; shimLFO.frequency.value = 5.9;
+  const shimGain = actx.createGain(); shimGain.gain.value = 0.022;
+
+  // ── Glottal source shaping: LP to add the -6 dB/oct spectral tilt of a real
+  //    vocal pulse (sawtooth already has -6 dB/oct; this adds another stage)
+  const glotLP = actx.createBiquadFilter();
+  glotLP.type = 'lowpass'; glotLP.frequency.value = 3800; glotLP.Q.value = 0.5;
+
+  // ── Aspiration noise: HP-filtered white noise shaped like real breathiness
   const bufLen = actx.sampleRate * 2;
   const nBuf   = actx.createBuffer(1, bufLen, actx.sampleRate);
   const nd     = nBuf.getChannelData(0);
   for (let i = 0; i < bufLen; i++) nd[i] = (Math.random() - 0.5) * 2;
   noiseNode = actx.createBufferSource();
   noiseNode.buffer = nBuf; noiseNode.loop = true;
+  const noiseHP = actx.createBiquadFilter();
+  noiseHP.type = 'highpass'; noiseHP.frequency.value = 500; noiseHP.Q.value = 0.6;
 
-  // Sawtooth oscillator
-  osc = actx.createOscillator();
-  osc.type = 'sawtooth';
-  osc.frequency.value = pitch;
+  // ── Source mix
+  voicedG = actx.createGain(); voicedG.gain.value = 1 - breathiness * 0.65;
+  noiseG  = actx.createGain(); noiseG.gain.value  = breathiness * 0.5;
+  const preMix = actx.createGain(); preMix.gain.value = 0.32;
+  shimLFO.connect(shimGain); shimGain.connect(preMix.gain); // shimmer on mix level
 
-  // Source mix gains
-  voicedG = actx.createGain(); voicedG.gain.value = 1 - breathiness * 0.5;
-  noiseG  = actx.createGain(); noiseG.gain.value  = breathiness * 0.4;
-
-  // Formant filters
-  f1F = actx.createBiquadFilter(); f1F.type = 'bandpass';
-  f2F = actx.createBiquadFilter(); f2F.type = 'bandpass';
-  f3F = actx.createBiquadFilter(); f3F.type = 'bandpass';
+  // ── Formant filters: cascaded peaking EQ (Klatt cascade synthesizer model)
+  //    Cascade gives a smooth, realistic spectral envelope unlike parallel bandpass.
+  //    Higher formants get extra gain to overcome the source spectral slope.
+  f1F = actx.createBiquadFilter(); f1F.type = 'peaking';
+  f2F = actx.createBiquadFilter(); f2F.type = 'peaking';
+  f3F = actx.createBiquadFilter(); f3F.type = 'peaking';
+  f4F = actx.createBiquadFilter(); f4F.type = 'peaking';
   setFilters(false);
 
-  // Spectral tilt: roll off highs for a more voice-like source
-  const tilt = actx.createBiquadFilter();
-  tilt.type = 'highshelf'; tilt.frequency.value = 1800; tilt.gain.value = -7;
+  // ── Post LP: removes ultrasonic edge from the sawtooth
+  const postLP = actx.createBiquadFilter();
+  postLP.type = 'lowpass'; postLP.frequency.value = 7000; postLP.Q.value = 0.6;
 
-  // Per-formant output gains (F1 loudest, F3 quietest)
-  const g1 = actx.createGain(); g1.gain.value = 1.0;
-  const g2 = actx.createGain(); g2.gain.value = 0.6;
-  const g3 = actx.createGain(); g3.gain.value = 0.3;
-
-  // Compressor to prevent clipping
+  // ── Output chain
   const comp = actx.createDynamicsCompressor();
   comp.threshold.value = -18; comp.knee.value = 5;
-  comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.06;
-
+  comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.08;
   masterG = actx.createGain(); masterG.gain.value = volume;
 
-  // Graph: osc/noise → tilt → formant filters → gains → comp → master → out
-  osc.connect(voicedG);
-  noiseNode.connect(noiseG);
+  // ── Wire up
+  osc.connect(voicedG); voicedG.connect(glotLP); glotLP.connect(preMix);
+  noiseNode.connect(noiseHP); noiseHP.connect(noiseG); noiseG.connect(preMix);
+  // Cascade: preMix → F1 → F2 → F3 → F4 → postLP → comp → master → out
+  preMix.connect(f1F); f1F.connect(f2F); f2F.connect(f3F);
+  f3F.connect(f4F); f4F.connect(postLP); postLP.connect(comp);
+  comp.connect(masterG); masterG.connect(actx.destination);
 
-  [voicedG, noiseG].forEach(src => {
-    src.connect(tilt);
-  });
-
-  tilt.connect(f1F); tilt.connect(f2F); tilt.connect(f3F);
-  f1F.connect(g1);  f2F.connect(g2);  f3F.connect(g3);
-  g1.connect(comp); g2.connect(comp); g3.connect(comp);
-  comp.connect(masterG);
-  masterG.connect(actx.destination);
-
-  osc.start(); noiseNode.start();
+  lfoNode.start(); shimLFO.start(); osc.start(); noiseNode.start();
 }
 
 function setFilters(smooth = true) {
   if (!f1F) return;
   const now = actx.currentTime;
   const tc  = smooth ? 0.04 : 0;
-  f1F.frequency.setTargetAtTime(curF1, now, tc);
-  f1F.Q.setTargetAtTime(curF1 / 80, now, tc);
-  f2F.frequency.setTargetAtTime(curF2, now, tc);
-  f2F.Q.setTargetAtTime(curF2 / 90, now, tc);
-  f3F.frequency.setTargetAtTime(curF3, now, tc);
-  f3F.Q.setTargetAtTime(curF3 / 120, now, tc);
+  const f4  = estimateF4(curF1, curF2);
+  // Bandwidth: BW = fc/Q. Higher formants get extra dB gain to compensate spectral slope.
+  [
+    { filt: f1F, freq: curF1, bw: 80,  gain: 18 },
+    { filt: f2F, freq: curF2, bw: 90,  gain: 22 },
+    { filt: f3F, freq: curF3, bw: 120, gain: 20 },
+    { filt: f4F, freq: f4,    bw: 150, gain: 14 },
+  ].forEach(({ filt, freq, bw, gain }) => {
+    filt.frequency.setTargetAtTime(freq, now, tc);
+    filt.Q.setTargetAtTime(freq / bw, now, tc);
+    filt.gain.setTargetAtTime(gain, now, tc);
+  });
 }
 
 function stopAudio() {
   if (!actx) return;
   masterG.gain.setTargetAtTime(0, actx.currentTime, 0.05);
-  setTimeout(() => {
-    try { osc.stop(); noiseNode.stop(); actx.close(); } catch (_) {}
-    actx = f1F = f2F = f3F = osc = noiseNode = voicedG = noiseG = masterG = null;
-  }, 300);
+  const ctx = actx;
+  actx = f1F = f2F = f3F = f4F = osc = noiseNode = voicedG = noiseG = masterG = lfoNode = lfoGain = null;
+  setTimeout(() => { try { ctx.close(); } catch (_) {} }, 300);
 }
 
 // ── Preset buttons ─────────────────────────────────────────────────────────────
@@ -612,7 +640,10 @@ document.getElementById('pitchR').addEventListener('input', function () {
   pitch = +this.value;
   document.getElementById('pitchV').textContent = pitch + ' Hz';
   setPct(this);
-  if (osc) osc.frequency.setTargetAtTime(pitch, actx.currentTime, 0.02);
+  if (osc) {
+    osc.frequency.setTargetAtTime(pitch, actx.currentTime, 0.02);
+    if (lfoGain) lfoGain.gain.setTargetAtTime(pitch * vibrato * 0.028, actx.currentTime, 0.02);
+  }
 });
 
 document.getElementById('volR').addEventListener('input', function () {
@@ -622,14 +653,21 @@ document.getElementById('volR').addEventListener('input', function () {
   if (masterG) masterG.gain.setTargetAtTime(volume, actx.currentTime, 0.02);
 });
 
+document.getElementById('vibratoR').addEventListener('input', function () {
+  vibrato = this.value / 100;
+  document.getElementById('vibratoV').textContent = this.value + ' %';
+  setPct(this);
+  if (lfoGain) lfoGain.gain.setTargetAtTime(pitch * vibrato * 0.028, actx.currentTime, 0.1);
+});
+
 document.getElementById('breathR').addEventListener('input', function () {
   breathiness = this.value / 100;
   document.getElementById('breathV').textContent = this.value + ' %';
   setPct(this);
   if (voicedG) {
     const now = actx.currentTime;
-    voicedG.gain.setTargetAtTime(1 - breathiness * 0.5, now, 0.05);
-    noiseG.gain.setTargetAtTime(breathiness * 0.4, now, 0.05);
+    voicedG.gain.setTargetAtTime(1 - breathiness * 0.65, now, 0.05);
+    noiseG.gain.setTargetAtTime(breathiness * 0.5, now, 0.05);
   }
 });
 
@@ -654,7 +692,7 @@ document.getElementById('playBtn').addEventListener('click', () => {
 });
 
 // ── Init ───────────────────────────────────────────────────────────────────────
-['pitchR','volR','breathR'].forEach(id => setPct(document.getElementById(id)));
+['pitchR','volR','vibratoR','breathR'].forEach(id => setPct(document.getElementById(id)));
 buildPresets();
 curF3 = estimateF3(curF1, curF2);
 draw();
